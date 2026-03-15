@@ -1,0 +1,6 @@
+/target
+gitviz-report.html
+gitviz-data.json
+.gitviz-cache/
+.claude/
+PLAN.md

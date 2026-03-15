@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GitViz Report</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<style>
+:root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1c2129;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --red: #f85149;
+    --orange: #d29922;
+    --purple: #bc8cff;
+    --pink: #f778ba;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+}
+.container { max-width: 1280px; margin: 0 auto; padding: 2rem; }
+header { text-align: center; padding: 3rem 0 2rem; border-bottom: 1px solid var(--border); margin-bottom: 2rem; }
+header h1 { font-size: 2.8rem; font-weight: 800; letter-spacing: -1px; }
+header h1 span { background: linear-gradient(135deg, var(--accent), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+header .meta { color: var(--text-muted); margin-top: 0.5rem; font-size: 1.1rem; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; text-align: center; transition: border-color 0.2s; }
+.stat-card:hover { border-color: var(--accent); }
+.stat-card .value { font-size: 1.8rem; font-weight: 700; color: var(--accent); }
+.stat-card .label { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.25rem; text-transform: uppercase; letter-spacing: 0.5px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem; }
+.card h2 { font-size: 1.15rem; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 0.5rem; }
+.card h2 .count { color: var(--text-muted); font-weight: 400; font-size: 0.85rem; margin-left: auto; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.5rem; }
+@media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); }
+th { color: var(--text-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; }
+td { font-size: 0.85rem; }
+.bar-cell { display: flex; align-items: center; gap: 0.5rem; }
+.bar { height: 6px; border-radius: 3px; background: var(--accent); transition: width 0.3s; }
+canvas { max-height: 320px; }
+.treemap-container { width: 100%; min-height: 400px; }
+.treemap-container svg { width: 100%; height: 400px; }
+.wordcloud { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; justify-content: center; padding: 1rem; }
+.wordcloud span { display: inline-block; padding: 2px 6px; border-radius: 4px; transition: transform 0.2s; cursor: default; }
+.wordcloud span:hover { transform: scale(1.15); }
+.collab-graph { width: 100%; height: 400px; }
+.collab-graph svg { width: 100%; height: 100%; }
+.heatmap-wrapper { overflow-x: auto; padding: 0.5rem 0; }
+.heatmap-grid { display: grid; grid-template-columns: repeat(53, 14px); grid-template-rows: repeat(7, 14px); gap: 3px; grid-auto-flow: column; }
+.heatmap-cell { width: 14px; height: 14px; border-radius: 3px; background: var(--border); cursor: crosshair; transition: transform 0.1s; }
+.heatmap-cell:hover { transform: scale(1.3); }
+.heatmap-labels { display: flex; gap: 3px; flex-direction: column; margin-right: 8px; }
+.heatmap-labels span { height: 14px; line-height: 14px; font-size: 10px; color: var(--text-muted); }
+.heatmap-row { display: flex; align-items: start; }
+.branch-list { list-style: none; }
+.branch-list li { padding: 0.5rem 0; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.branch-list li:last-child { border-bottom: none; }
+.badge { font-size: 0.7rem; padding: 2px 8px; border-radius: 12px; font-weight: 600; }
+.badge-merged { background: rgba(63,185,80,0.15); color: var(--green); }
+.badge-active { background: rgba(248,81,73,0.15); color: var(--red); }
+.badge-remote { background: rgba(188,140,255,0.15); color: var(--purple); }
+.badge-critical { background: rgba(248,81,73,0.15); color: var(--red); }
+.badge-high { background: rgba(210,153,34,0.15); color: var(--orange); }
+.badge-medium { background: rgba(88,166,255,0.15); color: var(--accent); }
+.badge-low { background: rgba(63,185,80,0.15); color: var(--green); }
+.tooltip { position: absolute; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 0.8rem; pointer-events: none; z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+footer { text-align: center; padding: 2rem 0; color: var(--text-muted); font-size: 0.85rem; border-top: 1px solid var(--border); margin-top: 2rem; }
+footer a { color: var(--accent); text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 2rem; justify-content: center; position: sticky; top: 0; z-index: 50; background: var(--bg); padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+nav a { color: var(--text-muted); text-decoration: none; padding: 0.4rem 0.75rem; border-radius: 8px; border: 1px solid var(--border); font-size: 0.8rem; transition: all 0.2s; }
+nav a:hover { color: var(--text); border-color: var(--accent); background: rgba(88,166,255,0.08); }
+.risk-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--border); }
+.risk-fill { height: 100%; transition: width 0.3s; }
+.filter-bar { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.filter-btn { padding: 0.3rem 0.75rem; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; font-size: 0.8rem; transition: all 0.2s; }
+.filter-btn:hover, .filter-btn.active { border-color: var(--accent); color: var(--text); background: rgba(88,166,255,0.1); }
+.search-input { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 1rem; color: var(--text); font-size: 0.85rem; width: 100%; max-width: 300px; outline: none; }
+.search-input:focus { border-color: var(--accent); }
+.search-input::placeholder { color: var(--text-muted); }
+</style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1><span>GitViz</span> Report</h1>
+        <div class="meta" id="meta"></div>
+    </header>
+
+    <nav id="nav">
+        <a href="#overview">Overview</a>
+        <a href="#heatmap-section">Heatmap</a>
+        <a href="#timeline-section">Timeline</a>
+        <a href="#authors-section">Authors</a>
+        <a href="#risk-section">Risk</a>
+        <a href="#ownership-section">Ownership</a>
+        <a href="#hotspots-section">Hotspots</a>
+        <a href="#languages-section">Languages</a>
+        <a href="#patterns-section">Patterns</a>
+        <a href="#collaboration-section">Collaboration</a>
+        <a href="#branches-section">Branches</a>
+        <a href="#words-section">Words</a>
+    </nav>
+
+    <div class="stats-grid" id="overview"></div>
+
+    <div class="card" id="heatmap-section">
+        <h2>📅 Contribution Heatmap</h2>
+        <div class="heatmap-wrapper" id="heatmap-container"></div>
+    </div>
+
+    <div class="grid-2">
+        <div class="card" id="timeline-section">
+            <h2>📈 Activity Timeline</h2>
+            <canvas id="timeline-chart"></canvas>
+        </div>
+        <div class="card" id="languages-section">
+            <h2>📝 Languages</h2>
+            <canvas id="language-chart"></canvas>
+        </div>
+    </div>
+
+    <div class="card" id="authors-section">
+        <h2>👥 Contributors <span class="count" id="author-count"></span></h2>
+        <div class="filter-bar">
+            <input type="text" class="search-input" id="author-search" placeholder="Search authors...">
+        </div>
+        <table id="authors-table"><thead>
+            <tr><th>Author</th><th>Commits</th><th>Added</th><th>Removed</th><th>Files</th><th>Active Period</th><th></th></tr>
+        </thead><tbody></tbody></table>
+    </div>
+
+    <div class="card" id="risk-section">
+        <h2>⚠️ Risk Analysis <span class="count" id="risk-count"></span></h2>
+        <div class="filter-bar" id="risk-filters"></div>
+        <table id="risk-table"><thead>
+            <tr><th>File</th><th>Risk</th><th>Score</th><th>Reasons</th></tr>
+        </thead><tbody></tbody></table>
+    </div>
+
+    <div class="card" id="ownership-section">
+        <h2>🗺️ Code Ownership Treemap</h2>
+        <div class="treemap-container" id="treemap"></div>
+    </div>
+
+    <div class="grid-2">
+        <div class="card" id="hotspots-section">
+            <h2>🔥 Hotspots <span class="count" id="hotspot-count"></span></h2>
+            <canvas id="hotspot-chart"></canvas>
+        </div>
+        <div class="card">
+            <h2>📊 Lines Changed Over Time</h2>
+            <canvas id="size-chart"></canvas>
+        </div>
+    </div>
+
+    <div class="grid-3" id="patterns-section">
+        <div class="card"><h2>⏰ Commits by Hour</h2><canvas id="hour-chart"></canvas></div>
+        <div class="card"><h2>📆 Commits by Day</h2><canvas id="day-chart"></canvas></div>
+        <div class="card"><h2>📦 Commit Types</h2><canvas id="type-chart"></canvas></div>
+    </div>
+
+    <div class="grid-2">
+        <div class="card" id="collaboration-section">
+            <h2>🤝 Collaboration Graph</h2>
+            <div class="collab-graph" id="collab-graph"></div>
+        </div>
+        <div class="card" id="words-section">
+            <h2>💬 Commit Message Words</h2>
+            <div class="wordcloud" id="wordcloud"></div>
+        </div>
+    </div>
+
+    <div class="card" id="branches-section">
+        <h2>🌿 Branches <span class="count" id="branch-count"></span></h2>
+        <ul class="branch-list" id="branch-list"></ul>
+    </div>
+
+    <footer>
+        Generated by <strong>GitViz</strong> &middot; See your git history like never before
+    </footer>
+</div>
+
+<script>
+/*__DATA__*/
+
+const COLORS = ['#58a6ff','#3fb950','#d29922','#f85149','#bc8cff','#f778ba','#79c0ff','#56d364','#e3b341','#db6d28','#a5d6ff','#7ee787'];
+Chart.defaults.color = '#8b949e';
+Chart.defaults.borderColor = '#30363d';
+Chart.defaults.font.family = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+
+function fmt(n) {
+    if (n >= 1e6) return (n/1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return (n/1e3).toFixed(1) + 'k';
+    return n.toString();
+}
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+// === META ===
+document.getElementById('meta').textContent =
+    `${DATA.repo_name} \u00b7 ${DATA.period} \u00b7 ${fmt(DATA.total_commits)} commits \u00b7 ${fmt(DATA.total_authors)} authors \u00b7 ${fmt(DATA.total_files)} files`;
+
+// === STAT CARDS ===
+const statsGrid = document.getElementById('overview');
+const totalAdded = DATA.top_authors.reduce((s,a) => s + a.lines_added, 0);
+const totalRemoved = DATA.top_authors.reduce((s,a) => s + a.lines_removed, 0);
+const criticalCount = DATA.file_risks.filter(r => r.risk_level === 'critical' || r.risk_level === 'high').length;
+[
+    { value: fmt(DATA.total_commits), label: 'Commits' },
+    { value: fmt(DATA.total_authors), label: 'Contributors' },
+    { value: fmt(DATA.total_files), label: 'Files Analyzed' },
+    { value: DATA.languages[0]?.name || 'N/A', label: 'Primary Language' },
+    { value: '+' + fmt(totalAdded), label: 'Lines Added', color: 'var(--green)' },
+    { value: '-' + fmt(totalRemoved), label: 'Lines Removed', color: 'var(--red)' },
+    { value: criticalCount.toString(), label: 'High Risk Files', color: criticalCount > 0 ? 'var(--red)' : 'var(--green)' },
+    { value: DATA.branches.length.toString(), label: 'Branches' },
+].forEach(s => {
+    const card = document.createElement('div');
+    card.className = 'stat-card';
+    card.innerHTML = `<div class="value" style="color:${s.color||'var(--accent)'}">${esc(s.value)}</div><div class="label">${esc(s.label)}</div>`;
+    statsGrid.appendChild(card);
+});
+
+// === HEATMAP (full date range) ===
+(function() {
+    const container = document.getElementById('heatmap-container');
+    const dailyMap = {};
+    DATA.daily_commits.forEach(d => { dailyMap[d.date] = d.count; });
+    const counts = DATA.daily_commits.map(d => d.count);
+    const maxCount = Math.max(...counts, 1);
+
+    const dayLabels = ['','Mon','','Wed','','Fri',''];
+    const row = document.createElement('div');
+    row.className = 'heatmap-row';
+
+    const labels = document.createElement('div');
+    labels.className = 'heatmap-labels';
+    dayLabels.forEach(l => { const s = document.createElement('span'); s.textContent = l; labels.appendChild(s); });
+    row.appendChild(labels);
+
+    const grid = document.createElement('div');
+    grid.className = 'heatmap-grid';
+
+    // Use the full date range from data, not just last 52 weeks
+    const dates = DATA.daily_commits.map(d => d.date).sort();
+    const startDate = dates.length > 0 ? new Date(dates[0]) : new Date();
+    const endDate = dates.length > 0 ? new Date(dates[dates.length - 1]) : new Date();
+    // Align to start of week (Sunday)
+    startDate.setDate(startDate.getDate() - startDate.getDay());
+    // Cap at 2 years to avoid huge grids
+    const maxStart = new Date(endDate);
+    maxStart.setFullYear(maxStart.getFullYear() - 2);
+    const start = startDate < maxStart ? maxStart : startDate;
+
+    const weeks = Math.ceil((endDate - start) / (7 * 86400000)) + 1;
+    grid.style.gridTemplateColumns = `repeat(${Math.min(weeks, 104)}, 14px)`;
+
+    for (let d = new Date(start); d <= endDate; d.setDate(d.getDate() + 1)) {
+        const key = d.toISOString().slice(0, 10);
+        const count = dailyMap[key] || 0;
+        const cell = document.createElement('div');
+        cell.className = 'heatmap-cell';
+        cell.title = `${key}: ${count} commit${count!==1?'s':''}`;
+        if (count > 0) {
+            const level = Math.ceil(Math.min(count / maxCount, 1) * 4);
+            const colors = ['#0e4429','#006d32','#26a641','#39d353'];
+            cell.style.background = colors[Math.min(level, 4) - 1];
+        }
+        grid.appendChild(cell);
+    }
+    row.appendChild(grid);
+    container.appendChild(row);
+})();
+
+// === TIMELINE ===
+new Chart(document.getElementById('timeline-chart'), {
+    type: 'line',
+    data: {
+        labels: DATA.daily_commits.map(d => d.date),
+        datasets: [
+            { label: 'Commits', data: DATA.daily_commits.map(d => d.count), borderColor: '#58a6ff', backgroundColor: 'rgba(88,166,255,0.08)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 2 },
+            { label: 'Lines Added', data: DATA.daily_commits.map(d => d.lines_added), borderColor: '#3fb950', backgroundColor: 'rgba(63,185,80,0.05)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 1, hidden: true },
+            { label: 'Lines Removed', data: DATA.daily_commits.map(d => d.lines_removed), borderColor: '#f85149', backgroundColor: 'rgba(248,81,73,0.05)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 1, hidden: true },
+        ]
+    },
+    options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { labels: { usePointStyle: true, pointStyle: 'circle' } }, zoom: undefined },
+        scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true } }
+    }
+});
+
+// === LANGUAGE CHART ===
+const langData = DATA.languages.slice(0, 10);
+const otherPct = DATA.languages.slice(10).reduce((s,l) => s + l.percentage, 0);
+const langLabels = langData.map(l => `${l.name} (${l.percentage.toFixed(1)}%)`);
+const langValues = langData.map(l => l.percentage);
+if (otherPct > 0.5) { langLabels.push(`Other (${otherPct.toFixed(1)}%)`); langValues.push(otherPct); }
+
+new Chart(document.getElementById('language-chart'), {
+    type: 'doughnut',
+    data: { labels: langLabels, datasets: [{ data: langValues, backgroundColor: COLORS.concat(['#484f58']), borderWidth: 0, hoverOffset: 8 }] },
+    options: { responsive: true, cutout: '55%', plugins: { legend: { position: 'right', labels: { padding: 10, usePointStyle: true, pointStyle: 'rectRounded', font: { size: 11 } } } } }
+});
+
+// === AUTHORS TABLE ===
+document.getElementById('author-count').textContent = `(${DATA.top_authors.length})`;
+const tbody = document.querySelector('#authors-table tbody');
+const maxCommits = DATA.top_authors[0]?.commits || 1;
+
+function renderAuthors(filter) {
+    tbody.innerHTML = '';
+    const filtered = filter ? DATA.top_authors.filter(a => a.name.toLowerCase().includes(filter) || a.email.toLowerCase().includes(filter)) : DATA.top_authors;
+    filtered.slice(0, 30).forEach(a => {
+        const pct = (a.commits / maxCommits * 100).toFixed(0);
+        const first = a.first_commit.split('T')[0];
+        const last = a.last_commit.split('T')[0];
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td><strong>${esc(a.name)}</strong><br><small style="color:var(--text-muted)">${esc(a.email)}</small></td>
+            <td>${fmt(a.commits)}</td>
+            <td style="color:var(--green)">+${fmt(a.lines_added)}</td>
+            <td style="color:var(--red)">-${fmt(a.lines_removed)}</td>
+            <td>${fmt(a.files_touched)}</td>
+            <td style="color:var(--text-muted);font-size:0.8rem">${first}<br>${last}</td>
+            <td style="width:100px"><div class="bar-cell"><div class="bar" style="width:${pct}%;min-width:4px"></div></div></td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+renderAuthors('');
+document.getElementById('author-search').addEventListener('input', e => renderAuthors(e.target.value.toLowerCase()));
+
+// === RISK TABLE ===
+(function() {
+    const risks = DATA.file_risks || [];
+    document.getElementById('risk-count').textContent = `(${risks.filter(r=>r.risk_level==='critical'||r.risk_level==='high').length} high risk)`;
+    const riskTbody = document.querySelector('#risk-table tbody');
+    const filters = document.getElementById('risk-filters');
+
+    let activeFilter = 'all';
+    ['all','critical','high','medium','low'].forEach(level => {
+        const btn = document.createElement('button');
+        btn.className = 'filter-btn' + (level === 'all' ? ' active' : '');
+        btn.textContent = level;
+        btn.onclick = () => {
+            activeFilter = level;
+            filters.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderRisks();
+        };
+        filters.appendChild(btn);
+    });
+
+    function renderRisks() {
+        riskTbody.innerHTML = '';
+        const filtered = activeFilter === 'all' ? risks : risks.filter(r => r.risk_level === activeFilter);
+        filtered.slice(0, 50).forEach(r => {
+            const tr = document.createElement('tr');
+            const riskColor = r.risk_level === 'critical' ? 'var(--red)' : r.risk_level === 'high' ? 'var(--orange)' : r.risk_level === 'medium' ? 'var(--accent)' : 'var(--green)';
+            tr.innerHTML = `
+                <td style="font-weight:500">${esc(r.path)}</td>
+                <td><span class="badge badge-${r.risk_level}">${r.risk_level}</span></td>
+                <td><div class="risk-bar" style="width:80px"><div class="risk-fill" style="width:${(r.risk_score*100).toFixed(0)}%;background:${riskColor}"></div></div><small style="color:var(--text-muted)">${(r.risk_score*100).toFixed(0)}%</small></td>
+                <td style="color:var(--text-muted);font-size:0.8rem">${r.reasons.map(esc).join(', ')}</td>
+            `;
+            riskTbody.appendChild(tr);
+        });
+        if (filtered.length === 0) {
+            riskTbody.innerHTML = '<tr><td colspan="4" style="color:var(--text-muted);text-align:center;padding:2rem">No files at this risk level</td></tr>';
+        }
+    }
+    renderRisks();
+})();
+
+// === TREEMAP ===
+(function() {
+    const container = document.getElementById('treemap');
+    const width = container.clientWidth || 800;
+    const height = 400;
+    const dirs = DATA.directory_ownership.slice(0, 80);
+    if (dirs.length === 0) return;
+
+    const authors = [...new Set(dirs.map(d => d.primary_author))];
+    const colorScale = d3.scaleOrdinal().domain(authors).range(COLORS);
+    const root = d3.hierarchy({ children: dirs.map(d => ({ name: d.path, value: d.size, author: d.primary_author, pct: d.primary_author_pct, files: d.files }))}).sum(d => d.value || 1);
+    d3.treemap().size([width, height]).padding(2).round(true)(root);
+
+    const svg = d3.select('#treemap').append('svg').attr('viewBox', `0 0 ${width} ${height}`).style('font-family', 'inherit');
+    const tooltip = d3.select('body').append('div').attr('class', 'tooltip').style('display', 'none');
+    const cell = svg.selectAll('g').data(root.leaves()).join('g').attr('transform', d => `translate(${d.x0},${d.y0})`);
+
+    cell.append('rect')
+        .attr('width', d => d.x1 - d.x0).attr('height', d => d.y1 - d.y0).attr('rx', 3)
+        .attr('fill', d => colorScale(d.data.author)).attr('opacity', 0.8).style('cursor', 'pointer')
+        .on('mouseover', function(event, d) {
+            d3.select(this).attr('opacity', 1);
+            tooltip.style('display', 'block').html(`<strong>${esc(d.data.name)}</strong><br>Owner: ${esc(d.data.author)} (${d.data.pct.toFixed(0)}%)<br>Files: ${d.data.files}<br>Changes: ${fmt(d.data.value)}`);
+        })
+        .on('mousemove', function(event) { tooltip.style('left', (event.pageX+12)+'px').style('top', (event.pageY-12)+'px'); })
+        .on('mouseout', function() { d3.select(this).attr('opacity', 0.8); tooltip.style('display', 'none'); });
+
+    cell.append('text').attr('x', 4).attr('y', 14).attr('fill', '#fff').style('font-size', '11px').style('font-weight', '600').style('pointer-events', 'none').text(d => (d.x1-d.x0) > 50 ? d.data.name : '');
+    cell.append('text').attr('x', 4).attr('y', 26).attr('fill', 'rgba(255,255,255,0.7)').style('font-size', '10px').style('pointer-events', 'none').text(d => (d.x1-d.x0) > 80 ? d.data.author : '');
+})();
+
+// === HOTSPOT SCATTER ===
+document.getElementById('hotspot-count').textContent = `(${DATA.hotspots.length} files)`;
+new Chart(document.getElementById('hotspot-chart'), {
+    type: 'bubble',
+    data: { datasets: [{ label: 'Files', data: DATA.hotspots.slice(0, 100).map(h => ({ x: h.changes, y: h.authors, r: Math.min(Math.max(Math.sqrt(h.lines_added+h.lines_removed)/4, 3), 20), label: h.path })), backgroundColor: 'rgba(248,81,73,0.5)', borderColor: 'rgba(248,81,73,0.8)', borderWidth: 1 }] },
+    options: {
+        responsive: true,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => { const p=ctx.raw; return `${p.label}: ${p.x} changes, ${p.y} authors`; } } } },
+        scales: { x: { title: { display: true, text: 'Changes' } }, y: { title: { display: true, text: 'Authors' }, beginAtZero: true } }
+    }
+});
+
+// === COMMIT SIZE ===
+new Chart(document.getElementById('size-chart'), {
+    type: 'bar',
+    data: {
+        labels: DATA.daily_commits.map(d => d.date),
+        datasets: [
+            { label: 'Added', data: DATA.daily_commits.map(d => d.lines_added), backgroundColor: 'rgba(63,185,80,0.5)', borderRadius: 2 },
+            { label: 'Removed', data: DATA.daily_commits.map(d => -d.lines_removed), backgroundColor: 'rgba(248,81,73,0.5)', borderRadius: 2 },
+        ]
+    },
+    options: { responsive: true, plugins: { legend: { labels: { usePointStyle: true, pointStyle: 'circle' } } }, scales: { x: { stacked: true, ticks: { maxTicksLimit: 10 } }, y: { stacked: true } } }
+});
+
+// === HOUR CHART ===
+new Chart(document.getElementById('hour-chart'), {
+    type: 'bar',
+    data: { labels: Array.from({length:24}, (_,i) => `${i}:00`), datasets: [{ data: DATA.hour_distribution, backgroundColor: DATA.hour_distribution.map((_,i) => i>=9&&i<=17?'rgba(88,166,255,0.7)':i>=18&&i<=22?'rgba(210,153,34,0.7)':'rgba(139,148,158,0.4)'), borderRadius: 4 }] },
+    options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+});
+
+// === DAY CHART ===
+new Chart(document.getElementById('day-chart'), {
+    type: 'bar',
+    data: { labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], datasets: [{ data: DATA.day_distribution, backgroundColor: DATA.day_distribution.map((_,i) => i<5?'rgba(88,166,255,0.7)':'rgba(188,140,255,0.5)'), borderRadius: 6 }] },
+    options: { responsive: true, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } } }
+});
+
+// === COMMIT TYPE CHART ===
+if (DATA.conventional_commits && DATA.conventional_commits.length > 0 && !(DATA.conventional_commits.length===1 && DATA.conventional_commits[0].commit_type==='other')) {
+    new Chart(document.getElementById('type-chart'), {
+        type: 'polarArea',
+        data: { labels: DATA.conventional_commits.map(c => `${c.commit_type} (${c.count})`), datasets: [{ data: DATA.conventional_commits.map(c => c.count), backgroundColor: COLORS.map(c => c + '99'), borderWidth: 0 }] },
+        options: { responsive: true, plugins: { legend: { position: 'right', labels: { padding: 8, usePointStyle: true, pointStyle: 'rectRounded', font: { size: 10 } } } }, scales: { r: { display: false } } }
+    });
+} else {
+    document.getElementById('type-chart').parentElement.innerHTML += '<p style="color:var(--text-muted);text-align:center;padding:1rem">No conventional commit types detected</p>';
+}
+
+// === COLLABORATION GRAPH ===
+(function() {
+    const container = document.getElementById('collab-graph');
+    const edges = DATA.collaboration.slice(0, 80);
+    if (edges.length === 0) { container.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:2rem">Single author \u2014 no collaboration data</p>'; return; }
+
+    const width = container.clientWidth || 600;
+    const height = 400;
+    const nodeSet = new Set();
+    edges.forEach(e => { nodeSet.add(e.author_a); nodeSet.add(e.author_b); });
+    const nodes = [...nodeSet].map(name => ({ id: name }));
+    const links = edges.map(e => ({ source: e.author_a, target: e.author_b, value: e.shared_files }));
+    const maxVal = Math.max(...links.map(l => l.value), 1);
+
+    const svg = d3.select('#collab-graph').append('svg').attr('viewBox', `0 0 ${width} ${height}`);
+    const simulation = d3.forceSimulation(nodes)
+        .force('link', d3.forceLink(links).id(d => d.id).distance(80))
+        .force('charge', d3.forceManyBody().strength(-250))
+        .force('center', d3.forceCenter(width/2, height/2))
+        .force('collision', d3.forceCollide().radius(30));
+
+    // Stop simulation after stabilizing
+    simulation.alphaDecay(0.05);
+
+    const link = svg.append('g').selectAll('line').data(links).join('line')
+        .attr('stroke', 'var(--border)').attr('stroke-opacity', 0.6)
+        .attr('stroke-width', d => Math.max(1, d.value/maxVal*6));
+
+    const commitCounts = {};
+    DATA.top_authors.forEach(a => { commitCounts[a.name] = a.commits; });
+    const maxCommitsGraph = Math.max(...Object.values(commitCounts), 1);
+
+    const node = svg.append('g').selectAll('g').data(nodes).join('g')
+        .call(d3.drag()
+            .on('start', (e,d) => { if(!e.active) simulation.alphaTarget(0.3).restart(); d.fx=d.x; d.fy=d.y; })
+            .on('drag', (e,d) => { d.fx=e.x; d.fy=e.y; })
+            .on('end', (e,d) => { if(!e.active) simulation.alphaTarget(0); d.fx=null; d.fy=null; })
+        );
+
+    node.append('circle')
+        .attr('r', d => 8 + (commitCounts[d.id]||0)/maxCommitsGraph*14)
+        .attr('fill', (d,i) => COLORS[i%COLORS.length]).attr('opacity', 0.85);
+
+    node.append('text').text(d => d.id.split(' ')[0])
+        .attr('x', 0).attr('y', d => -(12 + (commitCounts[d.id]||0)/maxCommitsGraph*14))
+        .attr('text-anchor', 'middle').attr('fill', 'var(--text)').style('font-size', '11px').style('font-weight', '600');
+
+    simulation.on('tick', () => {
+        link.attr('x1', d=>d.source.x).attr('y1', d=>d.source.y).attr('x2', d=>d.target.x).attr('y2', d=>d.target.y);
+        node.attr('transform', d => `translate(${d.x},${d.y})`);
+    });
+})();
+
+// === WORD CLOUD ===
+(function() {
+    const container = document.getElementById('wordcloud');
+    const words = DATA.word_frequencies.slice(0, 80);
+    if (words.length === 0) return;
+    const maxCount = words[0].count;
+    words.forEach((w, i) => {
+        const span = document.createElement('span');
+        const size = 11 + (w.count/maxCount)*34;
+        span.textContent = w.word;
+        span.style.fontSize = size+'px';
+        span.style.color = COLORS[i%COLORS.length];
+        span.style.opacity = 0.4 + (w.count/maxCount)*0.6;
+        span.title = `${w.word}: ${w.count} occurrences`;
+        container.appendChild(span);
+    });
+})();
+
+// === BRANCHES ===
+(function() {
+    const list = document.getElementById('branch-list');
+    const branches = DATA.branches;
+    document.getElementById('branch-count').textContent = `(${branches.length})`;
+    if (branches.length === 0) { list.innerHTML = '<li style="color:var(--text-muted)">No branch data available</li>'; return; }
+    branches.slice(0, 30).forEach(b => {
+        const li = document.createElement('li');
+        const badges = [];
+        if (b.is_merged) badges.push('<span class="badge badge-merged">merged</span>');
+        else badges.push('<span class="badge badge-active">active</span>');
+        if (b.is_remote) badges.push('<span class="badge badge-remote">remote</span>');
+        li.innerHTML = `<span style="font-weight:600">${esc(b.name)}</span>${badges.join(' ')}<span style="color:var(--text-muted);margin-left:auto;font-size:0.8rem">${fmt(b.commit_count)} commits &middot; ${b.last_commit_date}</span>`;
+        list.appendChild(li);
+    });
+})();
+
+// === SMOOTH SCROLL ===
+document.querySelectorAll('nav a').forEach(a => {
+    a.addEventListener('click', e => {
+        e.preventDefault();
+        const target = document.querySelector(a.getAttribute('href'));
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+});
+</script>
+</body>
+</html>
